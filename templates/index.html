@@ -1,0 +1,392 @@
+{% extends "base.html" %}
+
+{% block content %}
+<!-- Errors -->
+{% if errors %}
+<div class="alert alert-danger alert-dismissible fade show" role="alert">
+    <strong>Please fix the following:</strong>
+    <ul class="mb-0 mt-1">
+        {% for error in errors %}
+        <li>{{ error }}</li>
+        {% endfor %}
+    </ul>
+    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+</div>
+{% endif %}
+
+<!-- Section A: Results Table -->
+{% if properties %}
+<div class="card mb-4">
+    <div class="card-header bg-success text-white d-flex justify-content-between align-items-center">
+        <h5 class="mb-0">Calculated Properties ({{ properties|length }})</h5>
+        <div>
+            <form method="post" action="{{ url_for('generate_pdf_route') }}" class="d-inline">
+                <button type="submit" class="btn btn-light btn-sm">Generate PDF Report</button>
+            </form>
+            <form method="post" action="{{ url_for('clear') }}" class="d-inline ms-1">
+                <button type="submit" class="btn btn-outline-light btn-sm"
+                        onclick="return confirm('Clear all properties?')">Clear All</button>
+            </form>
+        </div>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>#</th>
+                        <th>Property</th>
+                        <th>Purchase</th>
+                        <th>Sale</th>
+                        <th>Holding</th>
+                        <th>Type</th>
+                        <th class="text-end">Gain (No Index)</th>
+                        <th class="text-end">Gain (Indexed)</th>
+                        <th class="text-end">Recommended Tax</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for p in properties %}
+                    <tr class="property-row" data-bs-toggle="collapse" data-bs-target="#detail-{{ loop.index0 }}"
+                        style="cursor: pointer;" title="Click for details">
+                        <td>{{ loop.index }}</td>
+                        <td>{{ p.property_name }}</td>
+                        <td>{{ p.purchase_date.strftime('%d-%b-%Y') }}<br>
+                            <small class="text-muted">Rs. {{ "{:,.0f}".format(p.purchase_cost) }}</small>
+                        </td>
+                        <td>{{ p.sale_date.strftime('%d-%b-%Y') }}<br>
+                            <small class="text-muted">Rs. {{ "{:,.0f}".format(p.sale_consideration) }}</small>
+                        </td>
+                        <td>{{ p.holding_months }} months</td>
+                        <td>
+                            {% if p.is_long_term %}
+                            <span class="badge bg-primary">LTCG</span>
+                            {% else %}
+                            <span class="badge bg-warning text-dark">STCG</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-end {% if p.gain_without_indexation < 0 %}text-danger{% endif %}">
+                            Rs. {{ "{:,.0f}".format(p.gain_without_indexation) }}
+                        </td>
+                        <td class="text-end">
+                            {% if p.gain_with_indexation is not none %}
+                            <span class="{% if p.gain_with_indexation < 0 %}text-danger{% endif %}">
+                                Rs. {{ "{:,.0f}".format(p.gain_with_indexation) }}
+                            </span>
+                            {% else %}
+                            <span class="text-muted">N/A</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-end">
+                            {% if p.is_long_term %}
+                                {% if p.recommended_option == "with_indexation" %}
+                                Rs. {{ "{:,.0f}".format(p.tax_with_indexation) }}
+                                <br><small class="text-muted">@20%</small>
+                                {% else %}
+                                Rs. {{ "{:,.0f}".format(p.tax_without_indexation) }}
+                                <br><small class="text-muted">@12.5%</small>
+                                {% endif %}
+                            {% else %}
+                            <small class="text-muted">Slab rate</small>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <form method="post" action="{{ url_for('remove_property', idx=loop.index0) }}">
+                                <button type="submit" class="btn btn-outline-danger btn-sm"
+                                        onclick="event.stopPropagation(); return confirm('Remove this property?');"
+                                        title="Remove">&#x2715;</button>
+                            </form>
+                        </td>
+                    </tr>
+                    <!-- Detail row (collapsible) -->
+                    <tr class="collapse" id="detail-{{ loop.index0 }}">
+                        <td colspan="10" class="bg-light p-3">
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <h6>Cost Breakdown</h6>
+                                    <table class="table table-sm table-bordered">
+                                        <thead>
+                                            <tr>
+                                                <th>Item</th>
+                                                <th>FY</th>
+                                                <th>CII</th>
+                                                <th class="text-end">Original Cost</th>
+                                                {% if p.indexation_available %}
+                                                <th class="text-end">Indexed Cost</th>
+                                                {% endif %}
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr>
+                                                <td>Acquisition</td>
+                                                <td>{{ p.purchase_fy }}</td>
+                                                <td>{{ p.cii_purchase or 'N/A' }}</td>
+                                                <td class="text-end">Rs. {{ "{:,.2f}".format(p.purchase_cost) }}</td>
+                                                {% if p.indexation_available %}
+                                                <td class="text-end">Rs. {{ "{:,.2f}".format(p.indexed_acquisition_cost) }}</td>
+                                                {% endif %}
+                                            </tr>
+                                            {% if p.indexed_improvements %}
+                                                {% for imp in p.indexed_improvements %}
+                                                <tr>
+                                                    <td>{{ imp.description }}</td>
+                                                    <td>{{ imp.financial_year }}</td>
+                                                    <td>{{ imp.cii or 'N/A' }}</td>
+                                                    <td class="text-end">Rs. {{ "{:,.2f}".format(imp.original_cost) }}</td>
+                                                    {% if p.indexation_available %}
+                                                    <td class="text-end">Rs. {{ "{:,.2f}".format(imp.indexed_cost) }}</td>
+                                                    {% endif %}
+                                                </tr>
+                                                {% endfor %}
+                                            {% elif p.improvements %}
+                                                {% for imp in p.improvements %}
+                                                <tr>
+                                                    <td>{{ imp.description }}</td>
+                                                    <td>-</td>
+                                                    <td>-</td>
+                                                    <td class="text-end">Rs. {{ "{:,.2f}".format(imp.cost) }}</td>
+                                                    {% if p.indexation_available %}
+                                                    <td class="text-end">-</td>
+                                                    {% endif %}
+                                                </tr>
+                                                {% endfor %}
+                                            {% endif %}
+                                            <tr class="table-secondary fw-bold">
+                                                <td colspan="3">Total</td>
+                                                <td class="text-end">Rs. {{ "{:,.2f}".format(p.purchase_cost + p.total_improvement_cost) }}</td>
+                                                {% if p.indexation_available %}
+                                                <td class="text-end">Rs. {{ "{:,.2f}".format(p.indexed_acquisition_cost + p.total_indexed_improvement_cost) }}</td>
+                                                {% endif %}
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div class="col-md-6">
+                                    <h6>Tax Comparison</h6>
+                                    <table class="table table-sm table-bordered">
+                                        <tbody>
+                                            <tr>
+                                                <td>Sale Consideration</td>
+                                                <td class="text-end">Rs. {{ "{:,.2f}".format(p.sale_consideration) }}</td>
+                                            </tr>
+                                            <tr>
+                                                <td>Gain without Indexation</td>
+                                                <td class="text-end">Rs. {{ "{:,.2f}".format(p.gain_without_indexation) }}</td>
+                                            </tr>
+                                            {% if p.gain_with_indexation is not none %}
+                                            <tr>
+                                                <td>Gain with Indexation</td>
+                                                <td class="text-end">Rs. {{ "{:,.2f}".format(p.gain_with_indexation) }}</td>
+                                            </tr>
+                                            {% endif %}
+                                        </tbody>
+                                    </table>
+
+                                    {% if p.is_long_term %}
+                                    <table class="table table-sm table-bordered">
+                                        <thead>
+                                            <tr>
+                                                <th>Option</th>
+                                                <th>Rate</th>
+                                                <th class="text-end">Tax</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {% if p.tax_without_indexation is not none %}
+                                            <tr class="{% if p.recommended_option == 'without_indexation' %}table-success{% endif %}">
+                                                <td>Without Indexation{% if p.recommended_option == 'without_indexation' %} <strong>(Recommended)</strong>{% endif %}</td>
+                                                <td>12.5%</td>
+                                                <td class="text-end">Rs. {{ "{:,.2f}".format(p.tax_without_indexation) }}</td>
+                                            </tr>
+                                            {% endif %}
+                                            {% if p.tax_with_indexation is not none %}
+                                            <tr class="{% if p.recommended_option == 'with_indexation' %}table-success{% endif %}">
+                                                <td>With Indexation{% if p.recommended_option == 'with_indexation' %} <strong>(Recommended)</strong>{% endif %}</td>
+                                                <td>20%</td>
+                                                <td class="text-end">Rs. {{ "{:,.2f}".format(p.tax_with_indexation) }}</td>
+                                            </tr>
+                                            {% endif %}
+                                        </tbody>
+                                    </table>
+                                    {% endif %}
+
+                                    <div class="alert alert-info small py-2 mb-0">
+                                        {{ p.tax_note }}
+                                    </div>
+                                </div>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+
+                    <!-- Summary row -->
+                    <tr class="table-dark fw-bold">
+                        <td colspan="6">TOTAL</td>
+                        <td class="text-end">
+                            Rs. {{ "{:,.0f}".format(properties|sum(attribute='gain_without_indexation')) }}
+                        </td>
+                        <td class="text-end">
+                            {% set indexed_total = [] %}
+                            {% for p in properties if p.gain_with_indexation is not none %}
+                                {% if indexed_total.append(p.gain_with_indexation) %}{% endif %}
+                            {% endfor %}
+                            {% if indexed_total %}
+                            Rs. {{ "{:,.0f}".format(indexed_total|sum) }}
+                            {% else %}
+                            -
+                            {% endif %}
+                        </td>
+                        <td class="text-end">
+                            {% set total_tax = [] %}
+                            {% for p in properties if p.is_long_term %}
+                                {% if p.recommended_option == 'with_indexation' %}
+                                    {% if total_tax.append(p.tax_with_indexation) %}{% endif %}
+                                {% elif p.tax_without_indexation is not none %}
+                                    {% if total_tax.append(p.tax_without_indexation) %}{% endif %}
+                                {% endif %}
+                            {% endfor %}
+                            {% if total_tax %}
+                            Rs. {{ "{:,.0f}".format(total_tax|sum) }}
+                            {% else %}
+                            -
+                            {% endif %}
+                        </td>
+                        <td></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Section B: Add Property Form -->
+<div class="card mb-4">
+    <div class="card-header bg-primary text-white">
+        <h5 class="mb-0">Add New Property</h5>
+    </div>
+    <div class="card-body">
+        <form method="post" action="{{ url_for('add_property') }}" id="propertyForm">
+            <div class="row g-3">
+                <!-- Property Name -->
+                <div class="col-12">
+                    <label for="property_name" class="form-label fw-bold">Property Name / Description</label>
+                    <input type="text" class="form-control" id="property_name" name="property_name"
+                           placeholder="e.g., Flat in Mumbai, Plot in Pune" required>
+                </div>
+
+                <!-- Purchase Details -->
+                <div class="col-12">
+                    <h6 class="border-bottom pb-2 mt-2">Purchase Details</h6>
+                </div>
+                <div class="col-md-6">
+                    <label for="purchase_date" class="form-label">Purchase Date</label>
+                    <input type="date" class="form-control" id="purchase_date" name="purchase_date" required>
+                </div>
+                <div class="col-md-6">
+                    <label for="purchase_cost" class="form-label">Purchase Cost (Rs.)</label>
+                    <input type="number" class="form-control" id="purchase_cost" name="purchase_cost"
+                           min="0" step="0.01" placeholder="e.g., 5000000" required>
+                </div>
+
+                <!-- Sale Details -->
+                <div class="col-12">
+                    <h6 class="border-bottom pb-2 mt-2">Sale Details</h6>
+                </div>
+                <div class="col-md-6">
+                    <label for="sale_date" class="form-label">Sale Date</label>
+                    <input type="date" class="form-control" id="sale_date" name="sale_date" required>
+                </div>
+                <div class="col-md-6">
+                    <label for="sale_consideration" class="form-label">Sale Consideration (Rs.)</label>
+                    <input type="number" class="form-control" id="sale_consideration" name="sale_consideration"
+                           min="0" step="0.01" placeholder="e.g., 9000000" required>
+                </div>
+
+                <!-- Improvements -->
+                <div class="col-12">
+                    <h6 class="border-bottom pb-2 mt-2">
+                        Cost of Improvements
+                        <button type="button" class="btn btn-outline-primary btn-sm float-end" onclick="addImprovement()">
+                            + Add Improvement
+                        </button>
+                    </h6>
+                </div>
+                <div class="col-12">
+                    <div id="improvements-container">
+                        <!-- Dynamic improvement rows go here -->
+                    </div>
+                    <p class="text-muted small mt-1">Click "Add Improvement" to add renovation/construction costs with dates.</p>
+                </div>
+
+                <!-- Submit -->
+                <div class="col-12 mt-3">
+                    <button type="submit" class="btn btn-primary btn-lg">Add Property &amp; Calculate</button>
+                    <button type="reset" class="btn btn-outline-secondary btn-lg ms-2">Reset Form</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Section C: CII Reference Table -->
+<div class="card mb-4">
+    <div class="card-header" role="button" data-bs-toggle="collapse" data-bs-target="#ciiCollapse">
+        <h6 class="mb-0">Cost Inflation Index (CII) Reference Table <small class="text-muted">- click to expand</small></h6>
+    </div>
+    <div class="collapse" id="ciiCollapse">
+        <div class="card-body">
+            <div class="row">
+                {% for fy, cii in cii_table.items() %}
+                <div class="col-6 col-sm-4 col-md-3 col-lg-2 mb-1">
+                    <span class="badge bg-light text-dark border w-100 py-2">
+                        {{ fy }}: <strong>{{ cii }}</strong>
+                    </span>
+                </div>
+                {% endfor %}
+            </div>
+            <p class="text-muted small mt-2 mb-0">Base year: FY 2001-02 = 100. Source: CBDT notifications.</p>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let improvementCount = 0;
+
+function addImprovement() {
+    improvementCount++;
+    const container = document.getElementById('improvements-container');
+    const row = document.createElement('div');
+    row.className = 'row g-2 mb-2 improvement-row align-items-end';
+    row.innerHTML = `
+        <div class="col-md-3">
+            <label class="form-label small">Date</label>
+            <input type="date" class="form-control form-control-sm" name="imp_date[]" required>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small">Description</label>
+            <input type="text" class="form-control form-control-sm" name="imp_description[]"
+                   placeholder="e.g., Renovation, Extension">
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small">Cost (Rs.)</label>
+            <input type="number" class="form-control form-control-sm" name="imp_cost[]"
+                   min="0" step="0.01" required>
+        </div>
+        <div class="col-md-2">
+            <button type="button" class="btn btn-outline-danger btn-sm w-100" onclick="removeImprovement(this)">
+                Remove
+            </button>
+        </div>
+    `;
+    container.appendChild(row);
+}
+
+function removeImprovement(btn) {
+    btn.closest('.improvement-row').remove();
+}
+</script>
+{% endblock %}

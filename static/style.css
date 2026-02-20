@@ -1,0 +1,48 @@
+/* Custom styles for Capital Gains Calculator */
+
+body {
+    background-color: #f8f9fa;
+}
+
+.property-row:hover {
+    background-color: #e9ecef !important;
+}
+
+.card-header h5,
+.card-header h6 {
+    margin-bottom: 0;
+}
+
+.table .badge {
+    font-size: 0.8em;
+}
+
+/* Indian Rupee formatting alignment */
+.text-end {
+    white-space: nowrap;
+}
+
+/* Collapsible detail rows */
+.collapse td {
+    border-top: none;
+}
+
+/* Improvement rows animation */
+.improvement-row {
+    animation: fadeIn 0.2s ease-in;
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(-5px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* Print styles */
+@media print {
+    .navbar, footer, form, .btn {
+        display: none !important;
+    }
+    .collapse {
+        display: block !important;
+    }
+}
